@@ -1,0 +1,142 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  database:
+    image: postgres:15-alpine
+    container_name: scraper-database
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-scraper_db}
+      POSTGRES_USER: ${DATABASE_USER:-user}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployment/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    networks:
+      - scraper-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-user}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis (Optional - for caching)
+  redis:
+    image: redis:7-alpine
+    container_name: scraper-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - scraper-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Backend API
+  backend:
+    build: 
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: scraper-backend
+    environment:
+      - DATABASE_URL=postgresql://${DATABASE_USER:-user}:${DATABASE_PASSWORD:-password}@database:5432/${DATABASE_NAME:-scraper_db}
+      - DATABASE_HOST=database
+      - DATABASE_PORT=5432
+      - DATABASE_NAME=${DATABASE_NAME:-scraper_db}
+      - DATABASE_USER=${DATABASE_USER:-user}
+      - DATABASE_PASSWORD=${DATABASE_PASSWORD:-password}
+      - BACKEND_HOST=0.0.0.0
+      - BACKEND_PORT=8000
+      - API_SECRET_KEY=${API_SECRET_KEY:-your-secret-key-change-this}
+      - DEBUG=${DEBUG:-False}
+      - TWILIO_ACCOUNT_SID=${TWILIO_ACCOUNT_SID}
+      - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
+      - TWILIO_WHATSAPP_FROM=${TWILIO_WHATSAPP_FROM:-whatsapp:+14155238886}
+      - REDIS_URL=redis://redis:6379
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      - database
+      - redis
+    networks:
+      - scraper-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Scraper Service
+  scraper:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    container_name: scraper-service
+    environment:
+      - TARGET_URLS=${TARGET_URLS:-["https://example.com"]}
+      - MAX_PAGES=${MAX_PAGES:-10}
+      - DELAY_BETWEEN_REQUESTS=${DELAY_BETWEEN_REQUESTS:-1}
+      - SCRAPER_HEADLESS=${SCRAPER_HEADLESS:-true}
+      - SCRAPER_TIMEOUT=${SCRAPER_TIMEOUT:-30000}
+      - SCRAPER_SCHEDULE_MINUTES=${SCRAPER_SCHEDULE_MINUTES:-30}
+      - BACKEND_API_URL=http://backend:8000
+      - SCRAPER_USER_AGENT=${SCRAPER_USER_AGENT:-Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36}
+    depends_on:
+      - backend
+    networks:
+      - scraper-network
+    restart: unless-stopped
+    volumes:
+      - scraper_logs:/app/logs
+
+  # React UI
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+    container_name: scraper-ui
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:${BACKEND_PORT:-8000}
+      - NODE_ENV=production
+    ports:
+      - "${UI_PORT:-3000}:3000"
+    depends_on:
+      - backend
+    networks:
+      - scraper-network
+    restart: unless-stopped
+
+  # Nginx Reverse Proxy (Optional)
+  nginx:
+    image: nginx:alpine
+    container_name: scraper-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deployment/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deployment/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - backend
+      - ui
+    networks:
+      - scraper-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  scraper_logs:
+
+networks:
+  scraper-network:
+    driver: bridge

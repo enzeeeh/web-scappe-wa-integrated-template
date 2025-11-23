@@ -1,0 +1,37 @@
+"""
+Scraper Requirements
+
+This file contains all Python dependencies for the scraper module.
+"""
+
+# Web scraping and browser automation
+playwright==1.40.0
+beautifulsoup4==4.12.2
+lxml==4.9.3
+
+# HTTP requests
+aiohttp==3.9.1
+requests==2.31.0
+
+# Scheduling
+apscheduler==3.10.4
+
+# Data processing
+pandas==2.1.4
+
+# Configuration and environment
+python-dotenv==1.0.0
+
+# Logging and utilities
+structlog==23.2.0
+
+# HTML parsing helpers
+html5lib==1.1
+cssselect==1.2.0
+
+# Date parsing
+python-dateutil==2.8.2
+
+# Development and testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
